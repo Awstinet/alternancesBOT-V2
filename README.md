@@ -8,3 +8,5 @@
 -> Commande pour ajouter des filtres en BDD
 -> Parcours des descriptions et une IA permettrait de détecter, pour un utilisateur, si l'offre lui ets adaptée selon sa recherche & son profil.
 -> Ajouter pôle emploi
+-> Ajouter le fait de ne pas poster 2 fois le même lien vers un poste
+-> Changer le fonctionnement, faire quelque chose pour une personne (donc recherche que selon les filtres d'une personne, pas tous les filtres into filtres par personne)

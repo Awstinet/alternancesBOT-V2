@@ -2,5 +2,6 @@ dotenv
 discord
 pandas
 requests
+beautifulsoup4
 selenium
 undetected-chromedriver

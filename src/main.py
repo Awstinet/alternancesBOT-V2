@@ -4,6 +4,7 @@ from discord.ext import commands
 import asyncio
 from datas.databaseHandler import getRevivalDates, getUserApplications, changeStatus, getAllFilters
 from scrapers.linkedin import Linkedin
+from scrapers.helloWork import HelloWork
 
 from utils.getShortkLink import getShortLink
 
@@ -16,29 +17,34 @@ idSalon = config.DISCORD_CHANNEL_ID
 idServeur = config.DISCORD_GUILD_ID
 
 COLOR_JOBS = 0x0A66C2
+SITE_LABELS = {"linkedin": "LinkedIn", "hellowork": "HelloWork"}
+SITE_COLORS = {"linkedin": 0x0A66C2, "hellowork": 0xD2B7FC}
 
 _scrapingStarted = False
 
 
-EMBED_MAX_FIELDS = 25
+EMBED_MAX_FIELDS = 25  # limite dure de l'API Discord
 
 
-def _buildOffersEmbeds(keyword: str, offers: list) -> list:
+def _buildOffersEmbeds(site: str, keyword: str, offers: list) -> list:
     """Construit un embed par tranche de 25 offres (limite Discord), pour que
     tous les résultats soient envoyés quel que soit SCRAPING_MAX_RESULTS."""
+    label = SITE_LABELS.get(site, site)
+    color = SITE_COLORS.get(site, COLOR_JOBS)
+
     if not offers:
-        embed = discord.Embed(title=f'Nouvelles offres LinkedIn — "{keyword}"', color=COLOR_JOBS)
+        embed = discord.Embed(title=f'Nouvelles offres {label} — "{keyword}"', color=color)
         embed.description = "Aucune offre trouvée pour ce mot-clef."
         return [embed]
 
-    chunks = [offers[i:i + config.SCRAPING_MAX_RESULTS] for i in range(0, len(offers), config.SCRAPING_MAX_RESULTS)]
+    chunks = [offers[i:i + EMBED_MAX_FIELDS] for i in range(0, len(offers), EMBED_MAX_FIELDS)]
 
     embeds = []
     for page, chunk in enumerate(chunks, start=1):
-        title = f'Nouvelles offres LinkedIn — "{keyword}"'
+        title = f'Nouvelles offres {label} — "{keyword}"'
         if len(chunks) > 1:
             title += f" ({page}/{len(chunks)})"
-        embed = discord.Embed(title=title, color=COLOR_JOBS)
+        embed = discord.Embed(title=title, color=color)
 
         for offer in chunk:
             lines = [part for part in (offer["company"], offer["location"]) if part]
@@ -58,42 +64,52 @@ def _buildOffersEmbeds(keyword: str, offers: list) -> list:
 
 async def _scrapingLoop(bot: commands.Bot):
     await bot.wait_until_ready()
-    scraper = Linkedin(
-        "https://www.linkedin.com/jobs/search/",
-        config.LINKEDIN_LOGIN,
-        config.LINKEDIN_PASSWORD,
-    )
+
+    scrapers = {
+        "linkedin": Linkedin(
+            "https://www.linkedin.com/jobs/search/",
+            config.LINKEDIN_LOGIN,
+            config.LINKEDIN_PASSWORD,
+        ),
+        "hellowork": HelloWork("https://www.hellowork.com", location=config.LOCATION),
+    }
 
     try:
         while True:
-            if config.TOGGLE_SCRAPING and "linkedin" in config.ENABLED_WEBSITES:
+            if config.TOGGLE_SCRAPING:
                 channel = bot.get_channel(idSalon)
                 if channel is None:
                     try:
                         channel = await bot.fetch_channel(idSalon)
                     except discord.DiscordException as e:
                         channel = None
-                        print(f"[Scraping LinkedIn] Salon Discord introuvable pour l'id {idSalon} : {e}")
+                        print(f"[Scraping] Salon Discord introuvable pour l'id {idSalon} : {e}")
 
                 if channel is not None:
                     keywords = list(getAllFilters().values()) or ["alternance"]
 
-                    for keyword in keywords:
-                        try:
-                            offers = await asyncio.to_thread(
-                                scraper.searchJobs, keyword, config.SCRAPING_MAX_RESULTS
-                            )
-                        except Exception as e:
-                            print(f"[Scraping LinkedIn] Erreur sur '{keyword}' : {e}")
-                            await asyncio.to_thread(scraper.close)
+                    for site, scraper in scrapers.items():
+                        if site not in config.ENABLED_WEBSITES:
                             continue
 
-                        for embed in _buildOffersEmbeds(keyword, offers):
-                            await channel.send(embed=embed)
+                        for keyword in keywords:
+                            try:
+                                offers = await asyncio.to_thread(
+                                    scraper.searchJobs, keyword, config.SCRAPING_MAX_RESULTS
+                                )
+                            except Exception as e:
+                                print(f"[Scraping {SITE_LABELS.get(site, site)}] Erreur sur '{keyword}' : {e}")
+                                if getattr(scraper, "driver", None) is not None:
+                                    await asyncio.to_thread(scraper.close)
+                                continue
+
+                            for embed in _buildOffersEmbeds(site, keyword, offers):
+                                await channel.send(embed=embed)
 
             await asyncio.sleep(config.SCRAPING_INTERVAL_MINUTES * 60)
     finally:
-        await asyncio.to_thread(scraper.close)
+        for scraper in scrapers.values():
+            await asyncio.to_thread(scraper.close)
 
 #Permissions du bot
 intents = discord.Intents().all() 
