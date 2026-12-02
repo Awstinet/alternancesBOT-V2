@@ -22,7 +22,7 @@ class RequestsScraper:
     """
 
     BASE_URL = ""
-    SEARCH_URL_TEMPLATE = ""  # doit contenir {keyword}, {location} et {page}
+    SEARCH_URL_TEMPLATE = ""  # peut contenir {keyword}, {location}, {page}, {start} et {end} (index d'offres)
     PAGE_SIZE = 25
     FIRST_PAGE = 1
 
@@ -50,6 +50,8 @@ class RequestsScraper:
             keyword=quote_plus(keyword),
             location=quote_plus(self.location),
             page=page,
+            start=(page - self.FIRST_PAGE) * self.PAGE_SIZE,
+            end=(page - self.FIRST_PAGE + 1) * self.PAGE_SIZE - 1,
         )
         response = self.session.get(url, timeout=15)
         response.raise_for_status()

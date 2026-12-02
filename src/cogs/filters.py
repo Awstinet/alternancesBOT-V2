@@ -51,7 +51,8 @@ class AddFilterSelect(discord.ui.Select):
         """
         options = [
             discord.SelectOption(label=nom, value=str(fid))
-            for fid, nom in available.items()
+            # shortcut: Discord limite un menu à 25 options ; au-delà, seuls les 25 premiers filtres sont proposés.
+            for fid, nom in list(available.items())[:25]
         ]
         super().__init__(
             placeholder="Choisis un ou plusieurs filtres…",
@@ -108,7 +109,7 @@ class RemoveFilterSelect(discord.ui.Select):
         """
         options = [
             discord.SelectOption(label=nom, value=str(uf_id))
-            for uf_id, nom in user_filters.items()
+            for uf_id, nom in list(user_filters.items())[:25]
         ]
         super().__init__(
             placeholder="Choisis les filtres à retirer…",

@@ -10,6 +10,15 @@ def connectDB():
     return sqlite3.connect(dbPath)
 
 
+def initDB() -> None:
+    """Crée les tables / index manquants (script idempotent, ne supprime rien)."""
+    conn = connectDB()
+    with open(os.path.join(os.path.dirname(__file__), "script.sql"), encoding="utf-8") as f:
+        conn.executescript(f.read())
+    conn.commit()
+    conn.close()
+
+
 def getAllFilters() -> dict:
     """Fonction qui permet de voir tous les filtres de la base de données."""
     conn = connectDB()
@@ -22,11 +31,9 @@ def getAllFilters() -> dict:
 def addFilterTo(userID: int, filterID: int) -> None:
     """Filtre qui permet à un utilisateur d'ajouter un filtre à son profil."""
     conn = connectDB()
-    cursor = conn.cursor()
-    query = f"""INSERT OR IGNORE INTO usersFilters (id, userID, filterID) VALUES ({int(str(userID) + str(filterID))}, {userID}, {filterID});"""
-    cursor.execute(query)
+    # L'unicité (userID, filterID) est garantie par l'index ux_usersFilters.
+    conn.execute("INSERT OR IGNORE INTO usersFilters (userID, filterID) VALUES (?, ?);", (userID, filterID))
     conn.commit()
-    conn.close()
     conn.close()
 
 def getUserFiltersID(userID: int) -> None:
@@ -63,18 +70,16 @@ def getUserFilters(userID: int) -> dict:
     conn.close()
     return filters.to_dict()
 
-def addUserApplication(userID: int, company: str, post: str):
+def addUserApplication(userID: int, company: str, post: str, revivalDays: int = 3):
     """Fonction qui permet d'ajouter une offre à laquelle un utilisateur a postulé."""
     today = datetime.date.today()
-    revivalDate = today + datetime.timedelta(days=3)
+    revivalDate = today + datetime.timedelta(days=revivalDays)
     conn = connectDB()
-    cursor = conn.cursor()
-    query = f"""INSERT INTO usersApplications (idUser, company, post, dateApply, dateRevival, status) VALUES (
-        {userID}, "{company}", "{post}", "{today.strftime("%d/%m/%Y")}", "{revivalDate.strftime("%d/%m/%Y")}", "applied"
-    );"""
-    cursor.execute(query)
+    conn.execute(
+        "INSERT INTO usersApplications (idUser, company, post, dateApply, dateRevival, status) VALUES (?, ?, ?, ?, ?, 'applied');",
+        (userID, company, post, today.strftime("%d/%m/%Y"), revivalDate.strftime("%d/%m/%Y")),
+    )
     conn.commit()
-    cursor.close()
     conn.close()
 
 def deleteUserApplication(appID: int):
@@ -105,8 +110,114 @@ def getRevivalDates():
 def changeStatus(applicationID: int, newStatus: str):
     conn = connectDB()
     cursor = conn.cursor()
-    query = f"""UPDATE usersApplications SET status = "{newStatus}" WHERE id = {applicationID};"""
-    cursor.execute(query)
+    cursor.execute("UPDATE usersApplications SET status = ? WHERE id = ?;", (newStatus, applicationID))
     conn.commit()
     cursor.close()
+    conn.close()
+
+
+# ---------- Filtres (admin) & abonnements ----------
+
+def addFilter(name: str) -> bool:
+    """Crée un filtre s'il n'existe pas déjà (insensible à la casse). Retourne True si créé."""
+    conn = connectDB()
+    exists = conn.execute("SELECT 1 FROM filtres WHERE lower(nom) = lower(?);", (name,)).fetchone()
+    if not exists:
+        conn.execute("INSERT INTO filtres (nom) VALUES (?);", (name,))
+        conn.commit()
+    conn.close()
+    return not exists
+
+
+def deleteFilter(name: str) -> bool:
+    """Supprime un filtre et tous les abonnements associés. Retourne True si trouvé."""
+    conn = connectDB()
+    row = conn.execute("SELECT id FROM filtres WHERE lower(nom) = lower(?);", (name,)).fetchone()
+    if row:
+        conn.execute("DELETE FROM usersFilters WHERE filterID = ?;", (row[0],))
+        conn.execute("DELETE FROM filtres WHERE id = ?;", (row[0],))
+        conn.commit()
+    conn.close()
+    return row is not None
+
+
+def getSubscriptions() -> dict:
+    """{mot-clef: [userID, ...]} — uniquement les filtres auxquels au moins un utilisateur est abonné."""
+    conn = connectDB()
+    rows = conn.execute(
+        "SELECT filtres.nom, usersFilters.userID FROM usersFilters JOIN filtres ON usersFilters.filterID = filtres.id;"
+    ).fetchall()
+    conn.close()
+    subs = {}
+    for keyword, userID in rows:
+        subs.setdefault(keyword, []).append(userID)
+    return subs
+
+
+# ---------- Offres déjà postées ----------
+
+def filterNewLinks(userID: int, links: list) -> list:
+    """Retourne les liens (dans l'ordre) qui n'ont pas encore été envoyés à cet utilisateur."""
+    conn = connectDB()
+    posted = {row[0] for row in conn.execute("SELECT link FROM postedOffers WHERE userID = ?;", (userID,))}
+    conn.close()
+    return [link for link in links if link not in posted]
+
+
+def markLinksPosted(userID: int, links: list) -> None:
+    conn = connectDB()
+    today = datetime.date.today().strftime("%d/%m/%Y")
+    conn.executemany(
+        "INSERT OR IGNORE INTO postedOffers (userID, link, datePosted) VALUES (?, ?, ?);",
+        [(userID, link, today) for link in links],
+    )
+    conn.commit()
+    conn.close()
+
+
+# ---------- Réglages admin ----------
+
+def getSettings() -> dict:
+    conn = connectDB()
+    rows = conn.execute("SELECT key, value FROM settings;").fetchall()
+    conn.close()
+    return dict(rows)
+
+
+def setSetting(key: str, value: str) -> None:
+    conn = connectDB()
+    conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?);", (key, value))
+    conn.commit()
+    conn.close()
+
+
+# ---------- Pages carrières surveillées ----------
+
+def addCompanyWatch(userID: int, company: str, url: str, keywords: str) -> None:
+    conn = connectDB()
+    conn.execute(
+        "INSERT INTO companyWatches (userID, company, url, keywords) VALUES (?, ?, ?, ?);",
+        (userID, company, url, keywords),
+    )
+    conn.commit()
+    conn.close()
+
+
+def getCompanyWatches(userID: int = None) -> list:
+    """Liste de tuples (id, userID, company, url, keywords) — d'un utilisateur, ou de tous."""
+    conn = connectDB()
+    if userID is None:
+        rows = conn.execute("SELECT id, userID, company, url, keywords FROM companyWatches;").fetchall()
+    else:
+        rows = conn.execute(
+            "SELECT id, userID, company, url, keywords FROM companyWatches WHERE userID = ?;", (userID,)
+        ).fetchall()
+    conn.close()
+    return rows
+
+
+def deleteCompanyWatch(watchID: int, userID: int) -> None:
+    conn = connectDB()
+    conn.execute("DELETE FROM companyWatches WHERE id = ? AND userID = ?;", (watchID, userID))
+    conn.commit()
     conn.close()

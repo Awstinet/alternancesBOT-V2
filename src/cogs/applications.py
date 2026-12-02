@@ -2,6 +2,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 import datetime
+import io
 
 from datas.databaseHandler import (
     addUserApplication,
@@ -80,6 +81,7 @@ class ApplicationModal(discord.ui.Modal, title="Ajouter une candidature"):
             userID=interaction.user.id,
             company=self.company.value,
             post=self.post.value,
+            revivalDays=config.DAYS_BEFORE_REVIVAL,
         )
 
         today = datetime.date.today()
@@ -260,6 +262,30 @@ class ApplicationsMainView(discord.ui.View):
                 color=COLOR_INFO,
             ),
             view=_StatusSelectView(interaction.user.id, applications),
+        )
+
+    @discord.ui.button(label="Exporter (CSV)", style=discord.ButtonStyle.success)
+    async def btn_export(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if interaction.user.id != self.user.id:
+            await interaction.response.send_message("Ce menu ne t'appartient pas.", ephemeral=True)
+            return
+
+        df = getUserApplications(interaction.user.id)
+        if df is None or len(df) == 0:
+            await interaction.response.send_message("Tu n'as aucune candidature à exporter.", ephemeral=True)
+            return
+
+        df = df.drop(columns=["idUser"]).rename(columns={
+            "company": "Entreprise", "post": "Poste", "dateApply": "Date de candidature",
+            "dateRevival": "Date de relance", "status": "Statut",
+        })
+        df["Statut"] = df["Statut"].map(_status_display)
+        # ";" + BOM UTF-8 : Excel (FR) ouvre le fichier directement avec les bons accents et colonnes.
+        data = io.BytesIO(df.to_csv(index=False, sep=";").encode("utf-8-sig"))
+        await interaction.response.send_message(
+            "Voici l'export de tes candidatures :",
+            file=discord.File(data, filename="candidatures.csv"),
+            ephemeral=True,
         )
 
     @discord.ui.button(label="Supprimer", style=discord.ButtonStyle.danger)

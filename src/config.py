@@ -58,7 +58,7 @@ def _optional_list(key: str, default: list[str] | None = None, sep: str = ",") -
     return [item.strip() for item in raw.split(sep) if item.strip()]
 
 
-@dataclass(frozen=True)
+@dataclass
 class Config:
 
     DISCORD_BOT_TOKEN: str
@@ -71,6 +71,7 @@ class Config:
     TOGGLE_SCRAPING: bool
 
     ENABLED_WEBSITES: list[str]
+    CUSTOM_SCRAPING_INTERVAL_HOURS: int
     
     DAYS_BEFORE_REVIVAL: int
     
@@ -86,10 +87,11 @@ def _build_config() -> Config:
 
         SCRAPING_INTERVAL_MINUTES=_optional_int("SCRAPING_INTERVAL_MINUTES", default=60),
         SCRAPING_MAX_RESULTS=_optional_int("SCRAPING_MAX_RESULTS", default=10),
-        LOCATION=_optional("DEFAULT_LOCATION", default="Paris"),
+        LOCATION=_optional("LOCATION", default=_optional("DEFAULT_LOCATION", default="Paris")),
         TOGGLE_SCRAPING=_optional_bool("TOGGLE_SCRAPING", default=False),
 
-        ENABLED_WEBSITES=_optional_list("ENABLED_WEBSITES", default=["linkedin", "indeed"]),
+        ENABLED_WEBSITES=_optional_list("ENABLED_WEBSITES", default=["linkedin", "hellowork"]),
+        CUSTOM_SCRAPING_INTERVAL_HOURS=_optional_int("CUSTOM_SCRAPING_INTERVAL_HOURS", default=12),
         
         DAYS_BEFORE_REVIVAL=_optional_int("DAYS_BEFORE_REVIVAL", default=3),
         
@@ -99,3 +101,44 @@ def _build_config() -> Config:
     
 
 config = _build_config()
+
+
+# Réglages modifiables à chaud via /admin-set (persistés en BDD, prioritaires sur le .env).
+EDITABLE_KEYS = (
+    "LOCATION",
+    "SCRAPING_INTERVAL_MINUTES",
+    "SCRAPING_MAX_RESULTS",
+    "TOGGLE_SCRAPING",
+    "ENABLED_WEBSITES",
+    "DAYS_BEFORE_REVIVAL",
+    "CUSTOM_SCRAPING_INTERVAL_HOURS",
+)
+
+
+def setConfigValue(key: str, raw: str):
+    """Convertit `raw` au type du champ, l'applique à `config` et retourne la valeur.
+    Lève ValueError si la clé n'est pas modifiable ou la valeur invalide."""
+    if key not in EDITABLE_KEYS:
+        raise ValueError(f"'{key}' n'est pas modifiable.")
+    current = getattr(config, key)
+    if isinstance(current, bool):
+        value = raw.strip().lower() in ("true", "1", "yes", "oui", "on")
+    elif isinstance(current, int):
+        value = int(raw)
+        if value <= 0:
+            raise ValueError(f"'{key}' doit être un entier strictement positif.")
+    elif isinstance(current, list):
+        value = [item.strip().lower() for item in raw.split(",") if item.strip()]
+    else:
+        value = raw.strip()
+    setattr(config, key, value)
+    return value
+
+
+def applyOverrides(overrides: dict) -> None:
+    """Applique les réglages enregistrés en BDD ; ignore (avec un log) ceux devenus invalides."""
+    for key, raw in overrides.items():
+        try:
+            setConfigValue(key, raw)
+        except ValueError as e:
+            print(f"[CONFIG] Réglage '{key}' ignoré : {e}")
