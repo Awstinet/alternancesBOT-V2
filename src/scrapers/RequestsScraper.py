@@ -48,7 +48,7 @@ class RequestsScraper:
 
         url = self.SEARCH_URL_TEMPLATE.format(
             keyword=quote_plus(keyword),
-            location=quote_plus(self.location),
+            location=quote_plus(self._locationParam()),
             page=page,
             start=(page - self.FIRST_PAGE) * self.PAGE_SIZE,
             end=(page - self.FIRST_PAGE + 1) * self.PAGE_SIZE - 1,
@@ -58,6 +58,10 @@ class RequestsScraper:
 
         soup = BeautifulSoup(response.text, "html.parser")
         return soup.select(self.CARD_SELECTOR)
+
+    def _locationParam(self) -> str:
+        """Valeur de localisation envoyée au site (surchargée si le site attend un code)."""
+        return self.location
 
     def searchJobs(self, keyword: str, max_results: int = 25, start: int = 0):
         page = start // self.PAGE_SIZE + self.FIRST_PAGE

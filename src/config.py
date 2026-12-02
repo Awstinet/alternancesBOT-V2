@@ -61,10 +61,6 @@ def _optional_list(key: str, default: list[str] | None = None, sep: str = ",") -
 @dataclass
 class Config:
 
-    DISCORD_BOT_TOKEN: str
-    DISCORD_GUILD_ID: int
-    DISCORD_CHANNEL_ID: int
-
     SCRAPING_INTERVAL_MINUTES: int
     SCRAPING_MAX_RESULTS: int
     LOCATION: str
@@ -81,10 +77,6 @@ class Config:
 
 def _build_config() -> Config:
     return Config(
-        DISCORD_BOT_TOKEN=_require("DISCORD_BOT_TOKEN"),
-        DISCORD_GUILD_ID=_require_int("DISCORD_GUILD_ID"),
-        DISCORD_CHANNEL_ID=_require_int("DISCORD_CHANNEL_ID"),
-
         SCRAPING_INTERVAL_MINUTES=_optional_int("SCRAPING_INTERVAL_MINUTES", default=60),
         SCRAPING_MAX_RESULTS=_optional_int("SCRAPING_MAX_RESULTS", default=10),
         LOCATION=_optional("LOCATION", default=_optional("DEFAULT_LOCATION", default="Paris")),
@@ -103,16 +95,16 @@ def _build_config() -> Config:
 config = _build_config()
 
 
-# Réglages modifiables à chaud via /admin-set (persistés en BDD, prioritaires sur le .env).
-EDITABLE_KEYS = (
-    "LOCATION",
-    "SCRAPING_INTERVAL_MINUTES",
-    "SCRAPING_MAX_RESULTS",
-    "TOGGLE_SCRAPING",
-    "ENABLED_WEBSITES",
-    "DAYS_BEFORE_REVIVAL",
-    "CUSTOM_SCRAPING_INTERVAL_HOURS",
-)
+# Réglages modifiables à chaud (persistés en BDD via setSetting, prioritaires sur le .env).
+EDITABLE_KEYS = {
+    "LOCATION": "Ville de recherche, appliquée à tous les sites",
+    "SCRAPING_INTERVAL_MINUTES": "Minutes entre 2 scrapings des sites",
+    "SCRAPING_MAX_RESULTS": "Nombre max d'offres par mot-clef et par site",
+    "TOGGLE_SCRAPING": "Active / désactive le scraping (true / false)",
+    "ENABLED_WEBSITES": "Sites actifs, séparés par des virgules (linkedin, hellowork, francetravail)",
+    "DAYS_BEFORE_REVIVAL": "Jours entre une candidature et sa relance",
+    "CUSTOM_SCRAPING_INTERVAL_HOURS": "Heures entre 2 vérifications des pages entreprises",
+}
 
 
 def setConfigValue(key: str, raw: str):

@@ -11,7 +11,7 @@ from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.support.ui import WebDriverWait
 
-from utils.get_default_browser import get_browser
+from src.utils.get_default_browser import get_browser
 
 CHROMIUM_EXE_NAMES = ("chrome.exe", "msedge.exe", "chromium.exe", "opera.exe", "brave.exe", "vivaldi.exe")
 
@@ -32,7 +32,7 @@ class Scraper:
     PASSWORD_SELECTOR = "input[type='password']"
 
     # -- Recherche --
-    SEARCH_URL_TEMPLATE = ""  # doit contenir {keyword} et {start}
+    SEARCH_URL_TEMPLATE = ""  # doit contenir {keyword} et {start}, peut contenir {location}
     CARD_SELECTOR = ""
     CARD_READY_SELECTOR = ""  # sélecteur signalant qu'une carte est pleinement rendue (par défaut = CARD_SELECTOR)
 
@@ -44,8 +44,9 @@ class Scraper:
     COMPANY_SELECTOR = ""
     LOCATION_SELECTOR = ""
 
-    def __init__(self, baselink: str, login: str = "", password: str = "", persist_session: bool = True):
+    def __init__(self, baselink: str, login: str = "", password: str = "", persist_session: bool = True, location: str = ""):
         self.baselink = baselink
+        self.location = location
         self.login = login
         self.password = password
         self.persist_session = persist_session
@@ -125,7 +126,7 @@ class Scraper:
         self._ensure_connected()
         driver = self.driver
 
-        driver.get(self.SEARCH_URL_TEMPLATE.format(keyword=quote(keyword), start=start))
+        driver.get(self.SEARCH_URL_TEMPLATE.format(keyword=quote(keyword), location=quote(self.location), start=start))
 
         wait = WebDriverWait(driver, 15)
         wait.until(EC.presence_of_element_located((By.CSS_SELECTOR, self.CARD_READY_SELECTOR or self.CARD_SELECTOR)))

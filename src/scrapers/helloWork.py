@@ -1,4 +1,4 @@
-from .RequestsScraper import RequestsScraper
+from src.scrapers.RequestsScraper import RequestsScraper
 
 
 class HelloWork(RequestsScraper):
@@ -8,15 +8,15 @@ class HelloWork(RequestsScraper):
     PAGE_SIZE = 30
 
     CARD_SELECTOR = "[data-cy='serpCard']"
-    TITLE_SELECTOR = "a[data-cy='offerTitle'] h3 p:nth-of-type(1)"
-    COMPANY_SELECTOR = "a[data-cy='offerTitle'] h3 p:nth-of-type(2)"
+    TITLE_SELECTOR = "a[data-cy='offerTitle'] h3 span:nth-of-type(1)"
+    COMPANY_SELECTOR = "a[data-cy='offerTitle'] h3 span:nth-of-type(2)"
     LOCATION_SELECTOR = "[data-cy='localisationCard']"
     LINK_SELECTOR = "a[data-cy='offerTitle']"
     LINK_ATTR = "href"
 
 
 if __name__ == "__main__":
-    from config import config
+    from src.config import config
 
     helloWorkScraper = HelloWork("https://www.hellowork.com", location=config.LOCATION)
     try:

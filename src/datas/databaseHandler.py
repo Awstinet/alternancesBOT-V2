@@ -92,6 +92,29 @@ def deleteUserApplication(appID: int):
     cursor.close()
     conn.close()
 
+STATUS_LABELS = {
+    "applied": "Candidature envoyée",
+    "revived": "Relancé",
+    "interview": "Entretien",
+    "accepted": "Accepté",
+    "refused": "Refusé",
+}
+
+
+def exportApplicationsCSV(userID: int):
+    """Candidatures de l'utilisateur en CSV (bytes), ou None s'il n'en a aucune.
+    ";" + BOM UTF-8 : Excel (FR) l'ouvre directement avec les bons accents et colonnes."""
+    df = getUserApplications(userID)
+    if len(df) == 0:
+        return None
+    df = df.drop(columns=["idUser"]).rename(columns={
+        "company": "Entreprise", "post": "Poste", "dateApply": "Date de candidature",
+        "dateRevival": "Date de relance", "status": "Statut",
+    })
+    df["Statut"] = df["Statut"].map(lambda s: STATUS_LABELS.get(s, "Inconnu"))
+    return df.to_csv(index=False, sep=";").encode("utf-8-sig")
+
+
 def getUserApplications(userID: int):
     """Fonction qui permet de récupérer toutes les informations relatives aux offres à laquelle un utilisateur a postulé."""
     conn=connectDB()
@@ -139,6 +162,23 @@ def deleteFilter(name: str) -> bool:
         conn.commit()
     conn.close()
     return row is not None
+
+
+def getFilterID(name: str):
+    """Identifiant du filtre (insensible à la casse), ou None s'il n'existe pas."""
+    conn = connectDB()
+    row = conn.execute("SELECT id FROM filtres WHERE lower(nom) = lower(?);", (name,)).fetchone()
+    conn.close()
+    return row[0] if row else None
+
+
+def removeFilterFrom(userID: int, filterID: int) -> bool:
+    """Désabonne l'utilisateur d'un filtre. Retourne True s'il y était abonné."""
+    conn = connectDB()
+    deleted = conn.execute("DELETE FROM usersFilters WHERE userID = ? AND filterID = ?;", (userID, filterID)).rowcount
+    conn.commit()
+    conn.close()
+    return deleted > 0
 
 
 def getSubscriptions() -> dict:

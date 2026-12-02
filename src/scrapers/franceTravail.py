@@ -1,20 +1,23 @@
-from .RequestsScraper import RequestsScraper
+from src.scrapers.RequestsScraper import RequestsScraper
+
+GEO_API = "https://geo.api.gouv.fr/communes"
 
 
 class FranceTravail(RequestsScraper):
     """Offres France Travail (ex-Pôle emploi).
 
     shortcut: sélecteurs CSS écrits sans avoir pu charger la page (connexion refusée
-    depuis l'environnement de dev) — à vérifier avec `python -m scrapers.franceTravail`
+    depuis l'environnement de dev) — à vérifier avec `python -m src.scrapers.franceTravail` (depuis la racine)
     avant d'ajouter "francetravail" à ENABLED_WEBSITES.
-    shortcut: pas de filtre de localisation (le paramètre `lieux` attend un code
-    commune/département, pas un nom de ville) — recherche nationale.
+
+    Le paramètre `lieux` attend un code INSEE de commune, pas un nom de ville :
+    la ville de LOCATION est convertie via l'API publique geo.api.gouv.fr.
     """
 
     BASE_URL = "https://candidat.francetravail.fr"
     SEARCH_URL_TEMPLATE = (
         "https://candidat.francetravail.fr/offres/recherche"
-        "?motsCles={keyword}&offresPartenaires=true&range={start}-{end}&tri=1"
+        "?motsCles={keyword}&lieux={location}&rayon=10&offresPartenaires=true&range={start}-{end}&tri=1"
     )
     PAGE_SIZE = 20
     FIRST_PAGE = 0
@@ -26,9 +29,33 @@ class FranceTravail(RequestsScraper):
     LINK_SELECTOR = "a.media"
     LINK_ATTR = "href"
 
+    def __init__(self, baselink: str, location: str = ""):
+        super().__init__(baselink, location)
+        self._codes = {}  # nom de ville -> code INSEE
+
+    def _locationParam(self) -> str:
+        """Code INSEE de la ville (mis en cache par nom) ; vide = recherche nationale."""
+        if not self.location:
+            return ""
+        cache = self._codes
+        if self.location not in cache:
+            response = self.session.get(
+                GEO_API,
+                params={"nom": self.location, "fields": "code", "boost": "population", "limit": 1},
+                timeout=10,
+            )
+            response.raise_for_status()
+            communes = response.json()
+            if not communes:
+                raise ValueError(f"Ville introuvable : '{self.location}'")
+            cache[self.location] = communes[0]["code"]
+        return cache[self.location]
+
 
 if __name__ == "__main__":
-    scraper = FranceTravail(FranceTravail.BASE_URL)
+    from src.config import config
+
+    scraper = FranceTravail(FranceTravail.BASE_URL, location=config.LOCATION)
     try:
         offers = scraper.searchJobs("alternance informatique", max_results=10)
         print(f"{len(offers)} offre(s) trouvée(s) :")

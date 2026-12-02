@@ -4,7 +4,7 @@ from urllib.parse import urljoin, urlsplit
 import requests
 from bs4 import BeautifulSoup
 
-from .RequestsScraper import DEFAULT_HEADERS
+from src.scrapers.RequestsScraper import DEFAULT_HEADERS
 
 
 def _normalize(text: str) -> str:
