@@ -223,7 +223,32 @@ def test_user_keywords():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def test_france_travail_extraction():
+    from bs4 import BeautifulSoup
+    from src.scrapers.franceTravail import FranceTravail
+
+    # Structure réelle d'une carte (relevée le 03/12/2026), avec et sans entreprise affichée.
+    html = """
+    <li class="result"><a class="media" href="/offres/recherche/detail/9420215"><div class="media-body">
+      <h2 class="t4 media-heading"><span class="media-heading-title">Analyste d'exploitation (H/F)</span></h2>
+      <p class="subtext" translate="no">Amiltone
+     - <span>69 - Lyon 1er Arrondissement</span></p></div></a></li>
+    <li class="result"><a class="media" href="/offres/recherche/detail/123ABC"><div class="media-body">
+      <h2><span class="media-heading-title">Alternance dev</span></h2>
+      <p class="subtext" translate="no"><span>91 - Massy</span></p></div></a></li>
+    """
+    ft = FranceTravail(FranceTravail.BASE_URL)
+    offers = [ft._extractOffer(c) for c in BeautifulSoup(html, "html.parser").select(ft.CARD_SELECTOR)]
+    assert offers == [
+        {"title": "Analyste d'exploitation (H/F)", "company": "Amiltone", "location": "69 - Lyon 1er Arrondissement",
+         "link": "https://candidat.francetravail.fr/offres/recherche/detail/9420215"},
+        {"title": "Alternance dev", "company": "", "location": "91 - Massy",
+         "link": "https://candidat.francetravail.fr/offres/recherche/detail/123ABC"},
+    ], offers
+
+
 if __name__ == "__main__":
+    test_france_travail_extraction()
     test_user_keywords()
     test_location_all_sites()
     test_services()

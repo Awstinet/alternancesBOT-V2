@@ -53,7 +53,7 @@ class RequestsScraper:
             start=(page - self.FIRST_PAGE) * self.PAGE_SIZE,
             end=(page - self.FIRST_PAGE + 1) * self.PAGE_SIZE - 1,
         )
-        response = self.session.get(url, timeout=15)
+        response = self.session.get(url, timeout=30)  # France Travail met parfois 15-20 s à répondre
         response.raise_for_status()
 
         soup = BeautifulSoup(response.text, "html.parser")

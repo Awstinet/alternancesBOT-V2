@@ -10,7 +10,7 @@ Il n'y a pas d'interface : `src/main.py` affiche les résultats dans la console.
 |---|---|
 | Scraping **LinkedIn** (navigateur Selenium, connexion avec session persistante) | `src/scrapers/linkedin.py`, `Scraper.py` |
 | Scraping **HelloWork** (requêtes HTTP, sans navigateur) | `src/scrapers/helloWork.py`, `RequestsScraper.py` |
-| Scraping **France Travail** (ex-Pôle emploi) — *désactivé par défaut, sélecteurs à vérifier* | `src/scrapers/franceTravail.py` |
+| Scraping **France Travail** (ex-Pôle emploi, requêtes HTTP, offres les plus récentes d'abord) | `src/scrapers/franceTravail.py` |
 | Surveillance de **pages carrières d'entreprises** : liens dont le texte contient un mot-clef | `src/scrapers/companyPage.py` |
 | **Mots-clefs personnels** : chaque utilisateur crée ses mots-clefs et s'en désabonne. Un mot-clef déjà créé par quelqu'un d'autre est réutilisé, sans doublon | `services.addUserKeyword` / `removeUserKeyword` / `getUserKeywords` |
 | Recherche **par utilisateur** : seuls les mots-clefs suivis par quelqu'un sont scrapés, puis routés vers leurs abonnés | `services.scrapeSubscriptions` |
@@ -79,7 +79,7 @@ Crée un fichier `.env` à la racine du projet. Les valeurs de `.env.local`, s'i
 TOGGLE_SCRAPING=true                  # active le scraping
 SCRAPING_INTERVAL_MINUTES=60          # minutes entre 2 scrapings des sites
 SCRAPING_MAX_RESULTS=10               # offres max par mot-clef et par site
-ENABLED_WEBSITES=linkedin,hellowork   # + francetravail une fois vérifié
+ENABLED_WEBSITES=linkedin,hellowork,francetravail
 LOCATION=Paris                        # ville de recherche, pour tous les sites
 CUSTOM_SCRAPING_INTERVAL_HOURS=12     # heures entre 2 vérifications des pages entreprises
 
@@ -149,7 +149,8 @@ for user_id, site, keyword, offers in services.scrapeSubscriptions(scrapers):
 ## Limites connues
 
 - **France Travail** :
-  - le site est injoignable depuis la machine de dev (toutes ses adresses ne répondent pas), donc les sélecteurs n'ont pas pu être vérifiés ;
+  - certains réseaux (box) n'arrivent pas du tout à joindre le site, et il met parfois 15 à 20 s à répondre (délai max : 30 s) ;
+  - certaines offres sont anonymes : leur champ entreprise est vide ;
   - la ville de `LOCATION` est convertie en code INSEE via [geo.api.gouv.fr](https://geo.api.gouv.fr), avec un rayon de 10 km ;
   - si la ville est inconnue, le site est sauté et l'erreur est affichée.
 - **Pages entreprises** :

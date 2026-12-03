@@ -4,11 +4,7 @@ GEO_API = "https://geo.api.gouv.fr/communes"
 
 
 class FranceTravail(RequestsScraper):
-    """Offres France Travail (ex-Pôle emploi).
-
-    shortcut: sélecteurs CSS écrits sans avoir pu charger la page (connexion refusée
-    depuis l'environnement de dev) — à vérifier avec `python -m src.scrapers.franceTravail` (depuis la racine)
-    avant d'ajouter "francetravail" à ENABLED_WEBSITES.
+    """Offres France Travail (ex-Pôle emploi), triées des plus récentes aux plus anciennes (tri=1).
 
     Le paramètre `lieux` attend un code INSEE de commune, pas un nom de ville :
     la ville de LOCATION est convertie via l'API publique geo.api.gouv.fr.
@@ -28,6 +24,14 @@ class FranceTravail(RequestsScraper):
     LOCATION_SELECTOR = "p.subtext span"
     LINK_SELECTOR = "a.media"
     LINK_ATTR = "href"
+
+    def _extractOffer(self, card) -> dict:
+        offer = super()._extractOffer(card)
+        # <p class="subtext">Entreprise - <span>69 - Lyon</span></p> : l'entreprise est le texte hors <span>
+        subtext = card.select_one(self.COMPANY_SELECTOR)
+        company = subtext.find(string=True, recursive=False) if subtext else None
+        offer["company"] = company.strip().rstrip("-").strip() if company else ""
+        return offer
 
     def __init__(self, baselink: str, location: str = ""):
         super().__init__(baselink, location)

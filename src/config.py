@@ -82,7 +82,7 @@ def _build_config() -> Config:
         LOCATION=_optional("LOCATION", default=_optional("DEFAULT_LOCATION", default="Paris")),
         TOGGLE_SCRAPING=_optional_bool("TOGGLE_SCRAPING", default=False),
 
-        ENABLED_WEBSITES=_optional_list("ENABLED_WEBSITES", default=["linkedin", "hellowork"]),
+        ENABLED_WEBSITES=_optional_list("ENABLED_WEBSITES", default=["linkedin", "hellowork", "francetravail"]),
         CUSTOM_SCRAPING_INTERVAL_HOURS=_optional_int("CUSTOM_SCRAPING_INTERVAL_HOURS", default=12),
         
         DAYS_BEFORE_REVIVAL=_optional_int("DAYS_BEFORE_REVIVAL", default=3),
