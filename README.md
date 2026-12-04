@@ -206,6 +206,4 @@ for site, keyword, offers in services.scrapeKeywords(scrapers):
 
 ## À faire
 
-- Une interface (bot ou web) branchée sur `services.py`.
-- Analyser les descriptions avec une IA pour dire si une offre correspond au profil.
 - Scraper Indeed.
