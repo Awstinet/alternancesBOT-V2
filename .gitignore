@@ -31,3 +31,6 @@ ENV/
 
 database.db
 browser_profiles/
+
+# Données Docker (base + profils navigateur)
+data/

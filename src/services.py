@@ -1,18 +1,25 @@
-"""Logique métier, indépendante de toute interface (Discord, web, CLI...)."""
+"""Logique métier, indépendante de toute interface. Un bot = une personne :
+une seule liste de mots-clefs, une seule LOCATION, un seul historique d'offres."""
 import datetime
+import logging
+import re
 
 from src.datas.databaseHandler import (
-    getSubscriptions, filterNewLinks, markLinksPosted, getCompanyWatches, addCompanyWatch,
-    getRevivalDates, getUserApplications, changeStatus,
-    addFilter, getFilterID, addFilterTo, removeFilterFrom, getUserFiltersID,
+    addKeyword as _addKeyword, removeKeyword as _removeKeyword, getKeywords,
+    filterNewLinks, markLinksSeen, getCompanyWatches, addCompanyWatch,
+    getApplications, changeStatus,
 )
 from src.scrapers.linkedin import Linkedin
 from src.scrapers.helloWork import HelloWork
 from src.scrapers.franceTravail import FranceTravail
-from src.scrapers.companyPage import scrapeCompanyPage, isValidUrl
+from src.scrapers.laBonneAlternance import LaBonneAlternance
+from src.scrapers.welcomeToTheJungle import WelcomeToTheJungle
+from src.scrapers.companyPage import scrapeCompanyPage, isValidUrl, normalizeText
 from src.utils.offerKey import offerKey
 
 from src.config import config
+
+logger = logging.getLogger(__name__)
 
 
 def buildScrapers() -> dict:
@@ -25,59 +32,69 @@ def buildScrapers() -> dict:
         ),
         "hellowork": HelloWork("https://www.hellowork.com", location=config.LOCATION),
         "francetravail": FranceTravail(FranceTravail.BASE_URL, location=config.LOCATION),
+        "labonnealternance": LaBonneAlternance(location=config.LOCATION, token=config.LBA_API_TOKEN),
+        "welcometothejungle": WelcomeToTheJungle(location=config.LOCATION, spontaneous=config.WTTJ_SPONTANEOUS),
     }
 
 
-def newOffersFor(userID: int, offers: list) -> list:
-    """Offres jamais remises à cet utilisateur (dédoublonnées, sans lien exclues)."""
+def isExcluded(offer: dict) -> bool:
+    """Vrai si un mot de EXCLUDED_TERMS apparaît (mot entier) dans le titre ou l'entreprise."""
+    text = normalizeText(f"{offer['title']} {offer['company']}")
+    return any(re.search(rf"\b{re.escape(normalizeText(term))}\b", text) for term in config.EXCLUDED_TERMS)
+
+
+def newOffers(offers: list) -> list:
+    """Offres jamais remontées, hors offres exclues (écoles...), dédoublonnées, sans lien exclues."""
     byKey = {}
     for offer in offers:
-        if offer["link"]:
+        if offer["link"] and not isExcluded(offer):
             byKey.setdefault(offerKey(offer["link"]), offer)
-    return [byKey[k] for k in filterNewLinks(userID, list(byKey))]
+    return [byKey[k] for k in filterNewLinks(list(byKey))]
 
 
-def markDelivered(userID: int, offers: list) -> None:
+def markDelivered(offers: list) -> None:
     """À appeler une fois les offres effectivement remises à l'utilisateur."""
-    markLinksPosted(userID, [offerKey(o["link"]) for o in offers])
+    markLinksSeen([offerKey(o["link"]) for o in offers])
 
 
-def scrapeSubscriptions(scrapers: dict):
-    """Un cycle de scraping des sites actifs. Chaque mot-clef suivi n'est scrapé qu'une fois.
-    Génère (userID, site, keyword, nouvellesOffres) — non marquées : appeler markDelivered."""
-    subscriptions = getSubscriptions()
+def scrapeKeywords(scrapers: dict):
+    """Un cycle de scraping des sites actifs. Génère (site, keyword, nouvellesOffres),
+    non marquées : appeler markDelivered une fois remises."""
+    keywords = getKeywords()
 
     for site, scraper in scrapers.items():
         if site not in config.ENABLED_WEBSITES:
             continue
         scraper.location = config.LOCATION  # modifiable à chaud
+        if site == "welcometothejungle":
+            scraper.spontaneous = config.WTTJ_SPONTANEOUS
 
-        for keyword, userIDs in subscriptions.items():
+        for keyword in keywords:
             try:
                 offers = scraper.searchJobs(keyword, config.SCRAPING_MAX_RESULTS)
-            except Exception as e:
-                print(f"[Scraping {site}] Erreur sur '{keyword}' : {e}")
+            except Exception:
+                logger.exception("[%s] Erreur sur '%s'", site, keyword)
                 if getattr(scraper, "driver", None) is not None:
                     scraper.close()
                 continue
 
-            for userID in userIDs:
-                new = newOffersFor(userID, offers)
-                if new:
-                    yield userID, site, keyword, new
+            new = newOffers(offers)
+            logger.debug("[%s] '%s' : %d offre(s), %d nouvelle(s)", site, keyword, len(offers), len(new))
+            if new:
+                yield site, keyword, new
 
 
 def scrapeCompanies():
-    """Un cycle sur les pages carrières suivies. Génère (userID, company, nouvellesOffres)."""
-    for _, userID, company, url, keywords in getCompanyWatches():
+    """Un cycle sur les pages carrières suivies. Génère (company, nouvellesOffres)."""
+    for _, company, url, keywords in getCompanyWatches():
         try:
             offers = scrapeCompanyPage(url, keywords.split(","), company)
-        except Exception as e:
-            print(f"[Scraping entreprise] Erreur sur '{company}' ({url}) : {e}")
+        except Exception:
+            logger.exception("[Entreprise] Erreur sur '%s' (%s)", company, url)
             continue
-        new = newOffersFor(userID, offers)
+        new = newOffers(offers)
         if new:
-            yield userID, company, new
+            yield company, new
 
 
 def _cleanKeyword(keyword: str) -> str:
@@ -87,27 +104,19 @@ def _cleanKeyword(keyword: str) -> str:
     return keyword
 
 
-def addUserKeyword(userID: int, keyword: str) -> str:
-    """L'utilisateur crée (ou reprend, si un autre l'a déjà créé) un mot-clef et s'y abonne.
-    Retourne le mot-clef tel qu'enregistré. Lève ValueError si invalide."""
+def addKeyword(keyword: str) -> str:
+    """Ajoute un mot-clef de recherche. Retourne le mot-clef nettoyé. Lève ValueError si invalide."""
     keyword = _cleanKeyword(keyword)
-    addFilter(keyword)  # sans effet si le mot-clef existe déjà (casse ignorée)
-    addFilterTo(userID, getFilterID(keyword))
+    _addKeyword(keyword)  # sans effet s'il existe déjà (casse ignorée)
     return keyword
 
 
-def removeUserKeyword(userID: int, keyword: str) -> bool:
-    """Désabonne l'utilisateur. Le mot-clef reste en base (d'autres peuvent le suivre) mais
-    n'est plus scrapé s'il n'a plus d'abonné. Retourne False s'il n'y était pas abonné."""
-    filterID = getFilterID(" ".join(keyword.split()))
-    return filterID is not None and removeFilterFrom(userID, filterID)
+def removeKeyword(keyword: str) -> bool:
+    """Retourne False si le mot-clef n'existait pas."""
+    return _removeKeyword(" ".join(keyword.split()))
 
 
-def getUserKeywords(userID: int) -> list:
-    return sorted(getUserFiltersID(userID).values(), key=str.lower)
-
-
-def watchCompany(userID: int, company: str, url: str, keywords: str) -> None:
+def watchCompany(company: str, url: str, keywords: str) -> None:
     """Valide puis enregistre une page carrière à suivre. Lève ValueError si invalide."""
     url = url.strip()
     keywords = ",".join(k.strip() for k in keywords.split(",") if k.strip())
@@ -117,17 +126,16 @@ def watchCompany(userID: int, company: str, url: str, keywords: str) -> None:
         raise ValueError("Lien invalide : il doit commencer par http(s)://")
     if not keywords:
         raise ValueError("Renseigne au moins un mot-clef.")
-    addCompanyWatch(userID, company.strip(), url, keywords)
+    addCompanyWatch(company.strip(), url, keywords)
 
 
 def dueRevivals() -> list:
     """Candidatures dont la relance tombe aujourd'hui ; les passe au statut 'revived'.
-    Retourne des tuples (userID, entreprise, poste)."""
+    Retourne des tuples (entreprise, poste)."""
     today = datetime.date.today().strftime("%d/%m/%Y")
     due = []
-    for userID in {row[0] for row in getRevivalDates().values if row[1] == today}:
-        for app in getUserApplications(userID).values:
-            if app[5] == today and app[6] != "revived":
-                changeStatus(app[0], "revived")
-                due.append((userID, app[2], app[3]))
+    for app in getApplications().itertuples():
+        if app.dateRevival == today and app.status != "revived":
+            changeStatus(app.id, "revived")
+            due.append((app.company, app.post))
     return due

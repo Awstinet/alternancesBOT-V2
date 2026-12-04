@@ -1,3 +1,4 @@
+import logging
 import os
 from dataclasses import dataclass
 from pathlib import Path
@@ -8,6 +9,8 @@ _ROOT = Path(__file__).resolve().parent.parent
 
 load_dotenv(_ROOT / ".env")
 load_dotenv(_ROOT / ".env.local", override=True)
+
+logger = logging.getLogger(__name__)
 
 
 def _require(key: str) -> str:
@@ -73,6 +76,14 @@ class Config:
     
     LINKEDIN_LOGIN: str
     LINKEDIN_PASSWORD: str
+    LBA_API_TOKEN: str
+
+    EXCLUDED_TERMS: list[str]
+    WTTJ_SPONTANEOUS: bool
+
+    DATA_DIR: str
+    HEADLESS: bool
+    LOG_LEVEL: str
 
 
 def _build_config() -> Config:
@@ -82,13 +93,28 @@ def _build_config() -> Config:
         LOCATION=_optional("LOCATION", default=_optional("DEFAULT_LOCATION", default="Paris")),
         TOGGLE_SCRAPING=_optional_bool("TOGGLE_SCRAPING", default=False),
 
-        ENABLED_WEBSITES=_optional_list("ENABLED_WEBSITES", default=["linkedin", "hellowork", "francetravail"]),
+        ENABLED_WEBSITES=_optional_list("ENABLED_WEBSITES", default=["linkedin", "hellowork", "francetravail", "labonnealternance", "welcometothejungle"]),
         CUSTOM_SCRAPING_INTERVAL_HOURS=_optional_int("CUSTOM_SCRAPING_INTERVAL_HOURS", default=12),
         
         DAYS_BEFORE_REVIVAL=_optional_int("DAYS_BEFORE_REVIVAL", default=3),
         
         LINKEDIN_LOGIN=_optional("LINKEDIN_LOGIN", default="None"),
         LINKEDIN_PASSWORD=_optional("LINKEDIN_PASSWORD", default="None"),
+        # Clé (gratuite) de l'API officielle La bonne alternance : https://api.apprentissage.beta.gouv.fr/compte/profil
+        LBA_API_TOKEN=_optional("LBA_API_TOKEN"),
+
+        # Offres ignorées si l'un de ces mots (entier, accents/casse ignorés) est dans le titre ou l'entreprise :
+        # filtre les annonces d'écoles qui recrutent des élèves plutôt que des alternants.
+        EXCLUDED_TERMS=_optional_list("EXCLUDED_TERMS", default=[
+            "formation", "école", "school", "academy", "cfa", "iscod", "studi", "openclassrooms", "eemi",
+        ]),
+
+        # Welcome to the Jungle : remonte aussi la page « Candidature spontanée » des entreprises trouvées
+        WTTJ_SPONTANEOUS=_optional_bool("WTTJ_SPONTANEOUS", default=True),
+
+        DATA_DIR=_optional("DATA_DIR") or str(_ROOT / "src" / "datas"),  # vide = défaut
+        HEADLESS=_optional_bool("HEADLESS", default=False),
+        LOG_LEVEL=_optional("LOG_LEVEL", default="INFO").upper(),
     )
     
 
@@ -101,9 +127,11 @@ EDITABLE_KEYS = {
     "SCRAPING_INTERVAL_MINUTES": "Minutes entre 2 scrapings des sites",
     "SCRAPING_MAX_RESULTS": "Nombre max d'offres par mot-clef et par site",
     "TOGGLE_SCRAPING": "Active / désactive le scraping (true / false)",
-    "ENABLED_WEBSITES": "Sites actifs, séparés par des virgules (linkedin, hellowork, francetravail)",
+    "ENABLED_WEBSITES": "Sites actifs, séparés par des virgules (linkedin, hellowork, francetravail, labonnealternance, welcometothejungle)",
     "DAYS_BEFORE_REVIVAL": "Jours entre une candidature et sa relance",
     "CUSTOM_SCRAPING_INTERVAL_HOURS": "Heures entre 2 vérifications des pages entreprises",
+    "WTTJ_SPONTANEOUS": "Welcome to the Jungle : remonter aussi les candidatures spontanées (true / false)",
+    "EXCLUDED_TERMS": "Mots qui font ignorer une offre (titre ou entreprise), séparés par des virgules",
 }
 
 
@@ -133,4 +161,4 @@ def applyOverrides(overrides: dict) -> None:
         try:
             setConfigValue(key, raw)
         except ValueError as e:
-            print(f"[CONFIG] Réglage '{key}' ignoré : {e}")
+            logger.warning("Réglage '%s' ignoré : %s", key, e)

@@ -1,4 +1,5 @@
-"""Auto-vérifs des nouvelles fonctionnalités. Lancer : python tests/test_features.py (ou pytest)."""
+"""Auto-vérifs. Lancer : python tests/test_features.py (ou pytest)."""
+import datetime
 import os
 import shutil
 import sqlite3
@@ -8,80 +9,135 @@ import tempfile
 # Racine du projet dans le path pour permettre aussi : python tests/test_features.py
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
+from src import services  # noqa: E402
+from src.config import config  # noqa: E402
 from src.datas import databaseHandler as db  # noqa: E402
 from src.scrapers.companyPage import findMatchingLinks, isValidUrl  # noqa: E402
 from src.utils.offerKey import offerKey  # noqa: E402
 
-# Ancien schéma (celui de la BDD en production avant cette version).
+# Schéma de l'ancienne version multi-utilisateurs (celui de la vraie base avant migration).
 LEGACY_SCHEMA = """
 CREATE TABLE filtres (id INTEGER PRIMARY KEY, nom TEXT NOT NULL);
 CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT);
 CREATE TABLE usersFilters (id INTEGER PRIMARY KEY, userID INTEGER NOT NULL, filterID INTEGER NOT NULL);
 CREATE TABLE usersApplications (id INTEGER PRIMARY KEY, idUser INTEGER, company TEXT NOT NULL, post TEXT NOT NULL,
     dateApply TEXT NOT NULL, dateRevival TEXT NOT NULL, status TEXT NOT NULL);
-INSERT INTO filtres (id, nom) VALUES (7, 'alternance');
+INSERT INTO filtres VALUES (6, 'alternance'), (7, 'ingénieur logiciel');
 INSERT INTO usersFilters VALUES (5651984352595149257, 565198435259514925, 7);
+INSERT INTO usersApplications VALUES (1, 565198435259514925, 'UPEC', 'Technicien', '01/12/2026', '04/12/2026', 'applied');
 """
 
 
-def _temp_db():
+def _temp_db(legacy: bool = False):
     tmp = tempfile.mkdtemp()
     db.dbPath = os.path.join(tmp, "test.db")
-    conn = sqlite3.connect(db.dbPath)
-    conn.executescript(LEGACY_SCHEMA)
-    conn.close()
+    if legacy:
+        conn = sqlite3.connect(db.dbPath)
+        conn.executescript(LEGACY_SCHEMA)
+        conn.close()
     db.initDB()
-    db.initDB()  # idempotent
+    db.initDB()  # idempotent : la migration ne doit pas se rejouer
     return tmp
 
 
-def test_database():
+def test_migration():
+    tmp = _temp_db(legacy=True)
+    try:
+        assert db.getKeywords() == ["ingénieur logiciel"], "seul le mot-clef réellement suivi est repris"
+        apps = db.getApplications()
+        assert len(apps) == 1 and apps.iloc[0]["company"] == "UPEC"
+        tables = {r[0] for r in sqlite3.connect(db.dbPath).execute("SELECT name FROM sqlite_master")}
+        assert {"filtres", "usersFilters", "usersApplications"} <= tables, "anciennes tables conservées"
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_keywords():
     tmp = _temp_db()
     try:
-        big_user = 1234567890123456789
-        # Plus de dépassement d'entier avec un ID utilisateur à 19 chiffres + filtre >= 10
-        db.addFilter("développeur python")
-        assert not db.addFilter("Développeur Python"), "doublon insensible à la casse"
-        for i in range(10):
-            db.addFilter(f"f{i}")
-        fid = max(db.getAllFilters())
-        assert fid >= 10
-        db.addFilterTo(big_user, fid)
-        db.addFilterTo(big_user, fid)  # ignoré
-        db.addFilterTo(big_user, 7)
-        subs = db.getSubscriptions()
-        assert subs["alternance"] == [565198435259514925, big_user]
-        assert subs[db.getAllFilters()[fid]] == [big_user]
-        assert "développeur python" not in subs, "filtre sans abonné non scrapé"
+        assert services.addKeyword("  Alternance   Data  ") == "Alternance Data"
+        services.addKeyword("alternance data")  # même mot-clef, casse différente : pas de doublon
+        services.addKeyword("dev python")
+        assert db.getKeywords() == ["Alternance Data", "dev python"]
+        for bad in ["", "   ", "a", "x" * 101]:
+            try:
+                services.addKeyword(bad)
+                raise AssertionError(f"aurait dû échouer : {bad!r}")
+            except ValueError:
+                pass
+        assert services.removeKeyword("alternance  DATA")
+        assert not services.removeKeyword("alternance data")
+        assert db.getKeywords() == ["dev python"]
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
 
-        assert db.deleteFilter("ALTERNANCE")
-        assert "alternance" not in db.getSubscriptions()
 
-        # Dédoublonnage par utilisateur
-        assert db.filterNewLinks(1, ["a", "b"]) == ["a", "b"]
-        db.markLinksPosted(1, ["a"])
-        db.markLinksPosted(1, ["a"])
-        assert db.filterNewLinks(1, ["a", "b"]) == ["b"]
-        assert db.filterNewLinks(2, ["a"]) == ["a"], "un autre utilisateur reçoit quand même l'offre"
+def test_new_offers_dedup_and_exclusion():
+    tmp = _temp_db()
+    try:
+        offer = lambda title, link, company="": {"title": title, "company": company, "location": "", "link": link}
+        offers = [
+            offer("Dev alternance", "https://www.linkedin.com/jobs/view/1/?trk=a"),
+            offer("Dev alternance bis", "https://www.linkedin.com/jobs/view/1/?trk=b"),  # même offre
+            offer("Sans lien", ""),
+            offer("Formation Développeur en alternance", "https://x.fr/2"),               # pub d'école
+            offer("Technicien support", "https://x.fr/3", company="2i Academy"),
+            offer("Alternance - Chargé de projet", "https://x.fr/4", company="École Polytechnique"),
+            offer("Développeur informatique", "https://x.fr/5", company="Capgemini"),      # « informatique » ≠ « formation »
+        ]
+        new = services.newOffers(offers)
+        assert [o["link"] for o in new] == ["https://www.linkedin.com/jobs/view/1/?trk=a", "https://x.fr/5"], new
+        services.markDelivered(new)
+        assert services.newOffers(offers) == []
 
-        # Candidature avec guillemets (anciennement injection SQL) + délai de relance
-        db.addUserApplication(big_user, 'L"Oréal', "Dev'", revivalDays=5)
-        app = db.getUserApplications(big_user).iloc[0]
-        assert app["company"] == 'L"Oréal' and app["post"] == "Dev'"
+        old = config.EXCLUDED_TERMS
+        try:
+            config.EXCLUDED_TERMS = []
+            assert len(services.newOffers(offers)) == 3, "liste vide : plus rien d'exclu"
+        finally:
+            config.EXCLUDED_TERMS = old
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
 
+
+def test_applications_revivals_export():
+    tmp = _temp_db()
+    try:
+        db.addApplication('L"Oréal', "Dev'", revivalDays=0)  # relance aujourd'hui, guillemets OK
+        db.addApplication("Other", "Ops", revivalDays=3)
+        assert services.dueRevivals() == [('L"Oréal', "Dev'")]
+        assert services.dueRevivals() == [], "une relance n'est remontée qu'une fois"
+        csv = db.exportApplicationsCSV().decode("utf-8-sig")
+        assert csv.splitlines()[0] == "id;Entreprise;Poste;Date de candidature;Date de relance;Statut"
+        assert ";Relancé" in csv and ";Candidature envoyée" in csv
+        assert datetime.date.today().strftime("%d/%m/%Y") in csv
+        for row in db.getApplications().itertuples():
+            db.deleteApplication(row.id)
+        assert db.exportApplicationsCSV() is None
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_settings_and_companies():
+    tmp = _temp_db()
+    try:
         db.setSetting("LOCATION", "Lyon")
         db.setSetting("LOCATION", "Nice")
         assert db.getSettings() == {"LOCATION": "Nice"}
 
-        db.addCompanyWatch(big_user, "ACME", "https://acme.fr/jobs", "alternance,dev")
-        (wid, *_), = db.getCompanyWatches(big_user)
-        db.deleteCompanyWatch(wid, 42)  # pas le propriétaire : rien
-        assert len(db.getCompanyWatches()) == 1
-        db.deleteCompanyWatch(wid, big_user)
+        for bad in [("", "https://a.fr", "x"), ("ACME", "ftp://a.fr", "x"), ("ACME", "https://a.fr", " , ")]:
+            try:
+                services.watchCompany(*bad)
+                raise AssertionError(f"aurait dû échouer : {bad}")
+            except ValueError:
+                pass
+        services.watchCompany(" ACME ", " https://a.fr ", " alternance , dev ,")
+        (wid, *rest), = db.getCompanyWatches()
+        assert tuple(rest) == ("ACME", "https://a.fr", "alternance,dev")
+        db.deleteCompanyWatch(wid)
         assert db.getCompanyWatches() == []
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
-
 
 def test_offer_key():
     assert offerKey("https://www.linkedin.com/jobs/view/123/?trackingId=x&refId=y") == "https://www.linkedin.com/jobs/view/123/"
@@ -103,43 +159,6 @@ def test_company_page():
     assert isValidUrl("https://a.fr") and not isValidUrl("file:///etc/passwd") and not isValidUrl("acme.fr")
 
 
-def test_services():
-    import datetime
-    from src import services
-
-    tmp = _temp_db()
-    try:
-        offers = [
-            {"title": "A", "company": "", "location": "", "link": "https://www.linkedin.com/jobs/view/1/?trk=a"},
-            {"title": "A bis", "company": "", "location": "", "link": "https://www.linkedin.com/jobs/view/1/?trk=b"},
-            {"title": "Sans lien", "company": "", "location": "", "link": ""},
-        ]
-        new = services.newOffersFor(1, offers)
-        assert [o["title"] for o in new] == ["A"]
-        services.markDelivered(1, new)
-        assert services.newOffersFor(1, offers) == []
-
-        for bad in [("", "https://a.fr", "x"), ("ACME", "ftp://a.fr", "x"), ("ACME", "https://a.fr", " , ")]:
-            try:
-                services.watchCompany(1, *bad)
-                raise AssertionError(f"aurait dû échouer : {bad}")
-            except ValueError:
-                pass
-        services.watchCompany(1, " ACME ", " https://a.fr ", " alternance , dev ,")
-        assert db.getCompanyWatches(1)[0][2:] == ("ACME", "https://a.fr", "alternance,dev")
-
-        db.addUserApplication(7, "ACME", "Dev", revivalDays=0)  # relance aujourd'hui
-        db.addUserApplication(7, "Other", "Ops", revivalDays=3)
-        assert services.dueRevivals() == [(7, "ACME", "Dev")]
-        assert services.dueRevivals() == [], "une relance n'est remontée qu'une fois"
-
-        assert db.exportApplicationsCSV(999) is None
-        csv = db.exportApplicationsCSV(7).decode("utf-8-sig")
-        assert csv.splitlines()[0] == "id;Entreprise;Poste;Date de candidature;Date de relance;Statut"
-        assert "ACME;Dev;" in csv and ";Relancé" in csv and ";Candidature envoyée" in csv
-        assert datetime.date.today().strftime("%d/%m/%Y") in csv
-    finally:
-        shutil.rmtree(tmp, ignore_errors=True)
 
 
 def test_location_all_sites():
@@ -191,36 +210,6 @@ def test_location_all_sites():
     assert "&lieux=&" in calls[-1][0]
 
 
-def test_user_keywords():
-    from src import services
-
-    tmp = _temp_db()
-    try:
-        assert services.addUserKeyword(1, "  Alternance   Data  ") == "Alternance Data"
-        services.addUserKeyword(1, "alternance data")  # même mot-clef, casse différente : pas de doublon
-        services.addUserKeyword(2, "ALTERNANCE DATA")  # un autre utilisateur reprend le même filtre
-        services.addUserKeyword(2, "dev python")
-        assert sum(n.lower() == "alternance data" for n in db.getAllFilters().values()) == 1
-        assert services.getUserKeywords(1) == ["Alternance Data"]
-        assert services.getUserKeywords(2) == ["Alternance Data", "dev python"]
-        assert db.getSubscriptions()["Alternance Data"] == [1, 2]
-
-        for bad in ["", "   ", "a", "x" * 101]:
-            try:
-                services.addUserKeyword(1, bad)
-                raise AssertionError(f"aurait dû échouer : {bad!r}")
-            except ValueError:
-                pass
-
-        assert services.removeUserKeyword(1, "alternance  DATA")
-        assert not services.removeUserKeyword(1, "alternance data"), "déjà désabonné"
-        assert not services.removeUserKeyword(1, "inconnu")
-        assert services.getUserKeywords(1) == []
-        assert db.getSubscriptions()["Alternance Data"] == [2], "l'autre utilisateur garde son abonnement"
-        services.removeUserKeyword(2, "dev python")
-        assert "dev python" not in db.getSubscriptions(), "plus d'abonné : plus scrapé"
-    finally:
-        shutil.rmtree(tmp, ignore_errors=True)
 
 
 def test_france_travail_extraction():
@@ -247,12 +236,9 @@ def test_france_travail_extraction():
     ], offers
 
 
+
 if __name__ == "__main__":
-    test_france_travail_extraction()
-    test_user_keywords()
-    test_location_all_sites()
-    test_services()
-    test_database()
-    test_offer_key()
-    test_company_page()
+    for name, fn in list(globals().items()):
+        if name.startswith("test_") and callable(fn):
+            fn()
     print("OK")

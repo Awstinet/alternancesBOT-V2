@@ -1,3 +1,4 @@
+import logging
 import os
 import time
 from pathlib import Path
@@ -6,12 +7,16 @@ from urllib.parse import quote
 import undetected_chromedriver as uc
 from selenium import webdriver
 from selenium.common.exceptions import TimeoutException, WebDriverException
+from selenium.webdriver.chrome.service import Service
 from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.support.ui import WebDriverWait
 
+from src.config import config
 from src.utils.get_default_browser import get_browser
+
+logger = logging.getLogger(__name__)
 
 CHROMIUM_EXE_NAMES = ("chrome.exe", "msedge.exe", "chromium.exe", "opera.exe", "brave.exe", "vivaldi.exe")
 
@@ -57,7 +62,7 @@ class Scraper:
         de connexion incluse) y persistent d'une exécution à l'autre."""
         if not self.persist_session:
             return None
-        profile_dir = Path(__file__).resolve().parent.parent / "datas" / "browser_profiles" / type(self).__name__.lower()
+        profile_dir = Path(config.DATA_DIR) / "browser_profiles" / type(self).__name__.lower()
         profile_dir.mkdir(parents=True, exist_ok=True)
         return str(profile_dir)
 
@@ -65,18 +70,25 @@ class Scraper:
         browser_path = get_browser()
         profile_dir = self._profile_dir()
 
-        if browser_path and browser_path.lower().endswith(CHROMIUM_EXE_NAMES) and os.path.isfile(browser_path):
+        if not config.HEADLESS and browser_path and browser_path.lower().endswith(CHROMIUM_EXE_NAMES) and os.path.isfile(browser_path):
             try:
-                print(f"Navigateur par défaut détecté : {browser_path}")
+                logger.info("Navigateur par défaut détecté : %s", browser_path)
                 return uc.Chrome(browser_executable_path=browser_path, user_data_dir=profile_dir)
             except WebDriverException as e:
-                print(f"Impossible d'utiliser le navigateur par défaut ({e}). Bascule sur Selenium standard.")
+                logger.warning("Impossible d'utiliser le navigateur par défaut (%s). Bascule sur Selenium standard.", e)
 
-        print("Utilisation de Selenium standard (chromedriver auto-géré).")
+        logger.info("Utilisation de Selenium standard%s.", " (sans fenêtre)" if config.HEADLESS else "")
         options = webdriver.ChromeOptions()
         if profile_dir:
             options.add_argument(f"--user-data-dir={profile_dir}")
-        return webdriver.Chrome(options=options)
+        if config.HEADLESS:  # serveur / Docker : pas d'écran
+            for arg in ("--headless=new", "--no-sandbox", "--disable-dev-shm-usage"):
+                options.add_argument(arg)
+        # Fournis par l'image Docker ; sinon Selenium trouve/télécharge Chrome et chromedriver lui-même.
+        if os.getenv("CHROME_BIN"):
+            options.binary_location = os.getenv("CHROME_BIN")
+        driverPath = os.getenv("CHROMEDRIVER_PATH")
+        return webdriver.Chrome(options=options, service=Service(driverPath) if driverPath else None)
 
     def _ensure_connected(self):
         if self.driver is not None:
@@ -90,7 +102,7 @@ class Scraper:
         driver.get(self.LOGIN_URL)
 
         if self.LOGIN_SUCCESS_URL_CONTAINS and self.LOGIN_SUCCESS_URL_CONTAINS in driver.current_url:
-            print("Session existante réutilisée, connexion sautée.")
+            logger.info("Session existante réutilisée, connexion sautée.")
             return
 
         wait = WebDriverWait(driver, 15)
@@ -109,7 +121,7 @@ class Scraper:
                     "Connexion non confirmée après 15s : un contrôle de sécurité "
                     "(CAPTCHA / vérification) bloque probablement la connexion automatisée."
                 )
-        print("Connecté !")
+        logger.info("Connecté à %s", type(self).__name__)
 
     def connect(self):
         """Force une (re)connexion et retourne le driver."""

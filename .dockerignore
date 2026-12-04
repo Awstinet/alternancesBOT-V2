@@ -1,0 +1,9 @@
+.git
+venv
+.env
+.env.*
+data
+src/datas/database.db
+src/datas/browser_profiles
+**/__pycache__
+tests

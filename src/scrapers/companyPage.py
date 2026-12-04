@@ -7,7 +7,7 @@ from bs4 import BeautifulSoup
 from src.scrapers.RequestsScraper import DEFAULT_HEADERS
 
 
-def _normalize(text: str) -> str:
+def normalizeText(text: str) -> str:
     """Minuscules sans accents, pour que « developpeur » matche « Développeur »."""
     text = unicodedata.normalize("NFKD", text.lower())
     return "".join(c for c in text if not unicodedata.combining(c))
@@ -20,7 +20,7 @@ def isValidUrl(url: str) -> bool:
 
 def findMatchingLinks(html: str, baseUrl: str, keywords: list, company: str = "") -> list:
     """Offres = liens <a> de la page dont le texte contient au moins un mot-clef."""
-    wanted = [_normalize(k) for k in keywords if k.strip()]
+    wanted = [normalizeText(k) for k in keywords if k.strip()]
     soup = BeautifulSoup(html, "html.parser")
     offers, seen = [], set()
     for a in soup.find_all("a", href=True):
@@ -28,7 +28,7 @@ def findMatchingLinks(html: str, baseUrl: str, keywords: list, company: str = ""
         link = urljoin(baseUrl, a["href"]).split("#")[0]
         if not text or link in seen or not isValidUrl(link):
             continue
-        if any(k in _normalize(text) for k in wanted):
+        if any(k in normalizeText(text) for k in wanted):
             seen.add(link)
             offers.append({"title": text[:256], "company": company, "location": "", "link": link})
     return offers

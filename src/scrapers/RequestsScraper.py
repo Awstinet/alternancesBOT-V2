@@ -1,3 +1,4 @@
+import logging
 import time
 from urllib.parse import quote_plus, urljoin
 
@@ -11,6 +12,8 @@ DEFAULT_HEADERS = {
     ),
     "Accept-Language": "fr-FR,fr;q=0.9",
 }
+
+logger = logging.getLogger(__name__)
 
 
 class RequestsScraper:
@@ -72,7 +75,7 @@ class RequestsScraper:
             try:
                 cards = self._fetchPage(keyword, page)
             except requests.RequestException as e:
-                print(f"[{type(self).__name__}] Erreur réseau page {page} : {e}")
+                logger.warning("[%s] Erreur réseau page %s : %s", type(self).__name__, page, e)
                 break
 
             if not cards:
