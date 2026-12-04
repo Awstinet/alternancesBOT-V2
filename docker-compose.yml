@@ -1,0 +1,12 @@
+services:
+  alternancesbot:
+    build: .
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+      - path: .env.local
+        required: false
+    volumes:
+      - ./data:/app/data
+    shm_size: 1gb  # Chromium plante avec les 64 Mo de /dev/shm par défaut
