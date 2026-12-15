@@ -12,6 +12,7 @@ Il n'y a pas d'interface : `src/main.py` journalise les résultats (console ou l
 | `hellowork` | Page HTML | |
 | `francetravail` | Page HTML, offres les plus récentes d'abord | Inclut les offres des sites partenaires ; injoignable depuis certains réseaux |
 | `labonnealternance` | API officielle de l'État (`api.apprentissage.beta.gouv.fr`) | Uniquement de l'alternance ; **clé API gratuite requise** (`LBA_API_TOKEN`) |
+| `meteojob` | Page HTML (20 offres par page) | Élargit automatiquement aux communes voisines de `LOCATION` |
 | `welcometothejungle` | API JSON publique du site, contrats d'apprentissage uniquement | + pages « Candidature spontanée » des entreprises trouvées (`WTTJ_SPONTANEOUS`) |
 
 S'y ajoute la surveillance de **pages carrières d'entreprises** que tu choisis (`services.watchCompany`), vérifiées toutes les `CUSTOM_SCRAPING_INTERVAL_HOURS` heures.
@@ -93,7 +94,7 @@ Crée un fichier `.env` à la racine du projet. Les valeurs de `.env.local`, s'i
 TOGGLE_SCRAPING=true                  # active le scraping
 SCRAPING_INTERVAL_MINUTES=60          # minutes entre 2 scrapings des sites
 SCRAPING_MAX_RESULTS=10               # offres max par mot-clef et par site
-ENABLED_WEBSITES=linkedin,hellowork,francetravail,labonnealternance,welcometothejungle
+ENABLED_WEBSITES=linkedin,hellowork,francetravail,labonnealternance,welcometothejungle,meteojob
 LOCATION=Paris                        # ta ville de recherche, pour tous les sites
 CUSTOM_SCRAPING_INTERVAL_HOURS=12     # heures entre 2 vérifications des pages entreprises
 
@@ -139,6 +140,9 @@ python -m src.scrapers.franceTravail
 ```
 ```powershell
 python -m src.scrapers.welcomeToTheJungle
+```
+```powershell
+python -m src.scrapers.meteojob
 ```
 ```powershell
 python -m src.scrapers.laBonneAlternance

@@ -212,6 +212,25 @@ def test_location_all_sites():
 
 
 
+def test_meteojob_extraction():
+    from bs4 import BeautifulSoup
+    from src.scrapers.meteojob import Meteojob
+
+    # Structure réelle d'une carte (relevée le 15/12/2026) ; la localisation y figure 2 fois (mobile + bureau).
+    html = """
+    <article class="d-flex cc-job-offer cc-job-offer-list-item__card"><div>
+      <h2 class="mb-0"><a class="cc-job-offer-list-item__link" href="/jobs/48586718">Developpeur Web H/F -  Alternance - NSA</a></h2>
+      <p class="d-inline-block">One business School</p></div>
+      <span class="loc"><svg class="lucide cc-icon lucide-map-pin"></svg>Vaulx-en-Velin (69)</span>
+      <span class="loc"><svg class="lucide cc-icon lucide-map-pin"></svg>Vaulx-en-Velin (69)</span>
+    </article>
+    """
+    mj = Meteojob(Meteojob.BASE_URL)
+    offers = [mj._extractOffer(c) for c in BeautifulSoup(html, "html.parser").select(mj.CARD_SELECTOR)]
+    assert offers == [{"title": "Developpeur Web H/F -  Alternance - NSA", "company": "One business School",
+                       "location": "Vaulx-en-Velin (69)", "link": "https://www.meteojob.com/jobs/48586718"}], offers
+
+
 def test_france_travail_extraction():
     from bs4 import BeautifulSoup
     from src.scrapers.franceTravail import FranceTravail

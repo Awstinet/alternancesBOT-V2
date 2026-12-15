@@ -14,6 +14,7 @@ from src.scrapers.helloWork import HelloWork
 from src.scrapers.franceTravail import FranceTravail
 from src.scrapers.laBonneAlternance import LaBonneAlternance
 from src.scrapers.welcomeToTheJungle import WelcomeToTheJungle
+from src.scrapers.meteojob import Meteojob
 from src.scrapers.companyPage import scrapeCompanyPage, isValidUrl, normalizeText
 from src.utils.offerKey import offerKey
 
@@ -34,6 +35,7 @@ def buildScrapers() -> dict:
         "francetravail": FranceTravail(FranceTravail.BASE_URL, location=config.LOCATION),
         "labonnealternance": LaBonneAlternance(location=config.LOCATION, token=config.LBA_API_TOKEN),
         "welcometothejungle": WelcomeToTheJungle(location=config.LOCATION, spontaneous=config.WTTJ_SPONTANEOUS),
+        "meteojob": Meteojob(Meteojob.BASE_URL, location=config.LOCATION),
     }
 
 
